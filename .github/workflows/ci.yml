@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: vp
+          POSTGRES_PASSWORD: vp
+          POSTGRES_DB: vp
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vp"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://vp:vp@localhost:5432/vp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync
+      - name: apply db init scripts
+        run: for f in db/init/*.sql; do psql "$DATABASE_URL" -f "$f"; done
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
