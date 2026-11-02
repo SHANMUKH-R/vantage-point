@@ -3,7 +3,9 @@ name = "vantage-point"
 version = "0.1.0"
 description = "Role-aware, permission-gated RAG over incident reports"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.3.6",
+]
 
 [dependency-groups]
 dev = ["pytest", "ruff"]
