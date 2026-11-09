@@ -4,11 +4,14 @@ version = "0.1.0"
 description = "Role-aware, permission-gated RAG over incident reports"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.115,<1",
+    "pydantic-settings>=2.6,<3",
     "psycopg[binary]>=3.3.6",
+    "uvicorn[standard]>=0.30,<1",
 ]
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = ["httpx>=0.27,<1", "pytest", "ruff"]
 
 [tool.ruff]
 line-length = 100
@@ -19,6 +22,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [build-system]
 requires = ["hatchling"]
