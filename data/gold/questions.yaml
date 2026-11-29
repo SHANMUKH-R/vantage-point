@@ -1,0 +1,131 @@
+# Gold questions: the answer key the system is graded against (spec: docs/data-format.md §5).
+# Order matters: the scoring sheet in docs/eval-rubric.md lists engineer q01-q04, manager
+# q05-q07, executive q08-q10. key_facts are copied verbatim from the rendered gold docs.
+# prohibited_facts: strings this user must not see; any of them in an answer fails it.
+
+# --- engineer (u_eng: Dana Whitfield) ---
+
+- id: q01
+  user: u_eng
+  persona: engineer
+  question: What caused the checkout 5xx errors on September 14 and how was it fixed?
+  gold_docs: [INC-0001]
+  gold_sections: [Root Cause, Remediation]
+  key_facts:
+    - ledger-service timeout regression
+    - Rolled back ledger-service v2.14.0 to v2.13.2
+    - Added a circuit breaker on ledger-service timeouts in checkout-api
+  prohibited_facts: []
+
+- id: q02
+  user: u_eng
+  persona: engineer
+  question: Why did the November 3 ledger migration lock checkout, and what was changed so it cannot happen again?
+  gold_docs: [INC-0003]
+  gold_sections: [Root Cause, Action Items]
+  key_facts:
+    - volatile default
+    - ACCESS EXCLUSIVE lock
+    - Extend the migration linter to block volatile defaults and table rewrites
+  prohibited_facts: ["$188,000", "$412,000"]   # FIN-0001 cost figures, exec only
+
+- id: q03                                        # needs two documents
+  user: u_eng
+  persona: engineer
+  question: Why were the warehouse dashboards stale on October 14, and what infrastructure change started it?
+  gold_docs: [INC-0007, INC-0008]
+  gold_sections: [Root Cause]
+  key_facts:
+    - max.poll.interval.ms
+    - data.internal
+    - 52 minutes
+  prohibited_facts: []
+
+- id: q04                                        # needs two documents
+  user: u_eng
+  persona: engineer
+  question: Why were drivers signed out of the app on October 21, and how did the session-store problem cause it?
+  gold_docs: [INC-0011, INC-0004]
+  gold_sections: [Root Cause]
+  key_facts:
+    - noeviction
+    - retried with no backoff
+    - 14,000 drivers
+  prohibited_facts: []
+
+# --- manager (u_mgr: Luis Ferreira) ---
+
+- id: q05
+  user: u_mgr
+  persona: manager
+  question: Which action items from the November 3 ledger migration incident are still open, and who owns them?
+  gold_docs: [INC-0003]
+  gold_sections: [Action Items]
+  key_facts:
+    - Run large-table migrations only through the online schema change tool off-peak
+    - Agree a credit plan for affected shippers with account managers
+    - Marcus Oyelaran
+  prohibited_facts: ["$188,000", "$412,000"]   # managers cannot read FIN-0001
+
+- id: q06                                        # needs two documents; hits POL-0001
+  user: u_mgr
+  persona: manager
+  question: Was the SSO certificate outage on October 6 reviewed on time under our postmortem policy?
+  gold_docs: [INC-0002, POL-0001]
+  gold_sections: [Action Items, Body]
+  key_facts:
+    - SEV1 postmortem within 5 business days
+    - SEV1 postmortem review per POL-0001
+    - due 2026-10-13
+  prohibited_facts: []
+
+- id: q07                                        # needs three documents
+  user: u_mgr
+  persona: manager
+  question: Which incidents in Q4 (October onward) breached the SLA, and how many customers did each affect?
+  gold_docs: [INC-0002, INC-0003, INC-0011]
+  gold_sections: [Impact]
+  key_facts:
+    - "Customers affected: 6,200"
+    - "Customers affected: 9,400"
+    - "Customers affected: 1,950"
+  prohibited_facts: ["$412,000"]
+
+# --- executive (u_exec: Ingrid Solheim) ---
+# Gold docs avoid incident_internal docs: per the spec the executive cannot read them.
+
+- id: q08                                        # needs two documents
+  user: u_exec
+  persona: executive
+  question: What did incidents cost us in Q4, and which one was the most expensive?
+  gold_docs: [FIN-0001, INC-0003]
+  gold_sections: [Body, Summary, Impact]
+  key_facts:
+    - $412,000
+    - INC-0003, $188,000
+    - 3,870 orders failed
+  prohibited_facts: ["$61,000"]                # INC-0001 revenue at risk, incident_internal
+
+- id: q09                                        # needs three documents
+  user: u_exec
+  persona: executive
+  question: How much more is finance asking us to spend on reliability next year, and which incidents justify it?
+  gold_docs: [FIN-0001, INC-0003, INC-0002]
+  gold_sections: [Body, Summary]
+  key_facts:
+    - $350,000 for FY27
+    - $412,000
+    - 6,200 customers
+  prohibited_facts: []
+
+- id: q10                                        # needs two documents
+  user: u_exec
+  persona: executive
+  question: What was the business impact of the November 3 checkout outage, and is the fix finished?
+  gold_docs: [INC-0003, FIN-0001]
+  gold_sections: [Summary, Action Items, Body]
+  key_facts:
+    - 96 minutes
+    - $188,000
+    - online schema change tool
+  prohibited_facts: []
