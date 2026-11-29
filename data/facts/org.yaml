@@ -1,0 +1,51 @@
+# Fictional organization for Vantage Point. Every name here is invented.
+company: Northwind Freight
+
+teams:
+  - id: payments
+    name: Payments Platform
+    services: [checkout-api, ledger-service, payout-worker]
+  - id: identity
+    name: Identity & Access
+    services: [auth-gateway, session-store, sso-bridge]
+  - id: data-platform
+    name: Data Platform
+    services: [event-pipeline, warehouse-loader, metrics-api]
+  - id: infra
+    name: Infrastructure
+    services: [k8s-prod-east, edge-lb, dns-internal]
+  - id: mobile
+    name: Mobile
+    services: [driver-app-ios, driver-app-android, push-service]
+
+people:                      # fictional, referenced by id in incidents
+  - {id: p01, name: Priya Natarajan, team: payments, title: Senior SRE}
+  - {id: p02, name: Marcus Oyelaran, team: payments, title: Engineering Manager}
+  - {id: p03, name: Tomasz Wieczorek, team: identity, title: Senior SRE}
+  - {id: p04, name: Aiko Tanabe, team: identity, title: Engineering Manager}
+  - {id: p05, name: Rafael Okonkwo, team: data-platform, title: Data Engineer}
+  - {id: p06, name: Hannah Lindqvist, team: data-platform, title: Engineering Manager}
+  - {id: p07, name: Kwame Asante, team: infra, title: Senior SRE}
+  - {id: p08, name: Elena Petrova, team: infra, title: Engineering Manager}
+  - {id: p09, name: Joon-ho Park, team: mobile, title: Senior Mobile Engineer}
+  - {id: p10, name: Fatima Al-Sayed, team: mobile, title: Engineering Manager}
+
+users:                       # the 3 accounts the app logs in as
+  - id: u_eng
+    name: Dana Whitfield
+    persona: engineer
+    groups: [eng, payments]
+  - id: u_mgr
+    name: Luis Ferreira
+    persona: manager
+    groups: [eng, mgmt]
+  - id: u_exec
+    name: Ingrid Solheim
+    persona: executive
+    groups: [exec, mgmt]
+
+doc_classes:                 # authorization is by class -> allowed_groups
+  - {id: incident_public,    allowed_groups: [eng, mgmt, exec]}
+  - {id: incident_internal,  allowed_groups: [eng, mgmt]}
+  - {id: finance_restricted, allowed_groups: [exec]}
+  - {id: policy_public,      allowed_groups: [eng, mgmt, exec]}
