@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from main import create_app
+from src.vantage_point.main import create_app
 from vantage_point.appconfig import AppConfig
 from vantage_point.dependency_injectors import AppConfigDep
 
