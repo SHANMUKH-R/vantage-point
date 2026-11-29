@@ -1,0 +1,521 @@
+# The single source of truth for incident facts. data/docs/INC-*.md is rendered from this file.
+# Fictional company, people, services and numbers. Timeline times are UTC.
+
+- id: INC-0001
+  title: Checkout API returned 5xx for 23% of requests
+  date: 2026-09-14
+  severity: SEV2
+  team: payments
+  services: [checkout-api, ledger-service]
+  classification: incident_internal
+  duration_min: 47
+  summary: >
+    Between 14:02 and 14:49 UTC on September 14, 23% of checkout requests failed: 412 orders
+    failed and the checkout SLA was breached. The cause was a ledger-service timeout regression
+    introduced in release v2.14.0; rolling back to v2.13.2 restored service.
+  timeline:
+    - {t: "14:02", event: "Alert: checkout-api 5xx rate > 5% (PagerDuty)"}
+    - {t: "14:06", event: "p01 acknowledges, begins triage"}
+    - {t: "14:15", event: "p01 correlates the errors with the ledger-service v2.14.0 deploy at 13:55"}
+    - {t: "14:22", event: "SEV2 declared; p02 takes the incident commander role"}
+    - {t: "14:31", event: "Rollback of ledger-service to v2.13.2 started"}
+    - {t: "14:49", event: "Rollback complete, error rate < 0.1%"}
+  root_cause: >
+    ledger-service v2.14.0 shipped a new gRPC client configuration that lowered the write
+    deadline from 2,000 ms to 200 ms. Under afternoon load, ledger writes run at about 350 ms p99,
+    so roughly 23% of calls from checkout-api hit DEADLINE_EXCEEDED. checkout-api had no circuit
+    breaker or retry budget around ledger-service, so every timeout surfaced to customers as an
+    HTTP 500. Staging traffic was too light for p99 latency to cross 200 ms, so the regression
+    passed pre-release tests.
+  impact:
+    customers_affected: 1840
+    orders_failed: 412
+    revenue_at_risk_usd: 61000
+    sla_breached: true
+  remediation:
+    - Rolled back ledger-service v2.14.0 to v2.13.2
+    - Added a circuit breaker on ledger-service timeouts in checkout-api
+    - Restored the 2,000 ms write deadline as an explicit, reviewed setting
+  action_items:
+    - {owner: p01, item: Add a canary stage to the ledger-service deploy, due: 2026-10-01, status: done}
+    - {owner: p01, item: Run the staging load test at production p99 latency, due: 2026-10-08, status: done}
+    - {owner: p02, item: Postmortem review with Payments leadership, due: 2026-09-21, status: done}
+  critical_facts:
+    - 412 orders failed
+    - checkout SLA was breached
+    - ledger-service timeout regression
+
+- id: INC-0002
+  title: Enterprise SSO logins failed after a TLS certificate expired
+  date: 2026-10-06
+  severity: SEV1
+  team: identity
+  services: [sso-bridge, auth-gateway]
+  classification: incident_public
+  duration_min: 134
+  summary: >
+    For 134 minutes on October 6, enterprise customers could not sign in through single sign-on
+    because an expired TLS certificate on sso-bridge broke every SAML login. About 6,200 customers
+    were affected and 930 orders could not be placed. Automatic certificate renewal had been
+    failing silently for a month.
+  timeline:
+    - {t: "08:11", event: "Alert: sso-bridge SAML login error rate > 40% (PagerDuty)"}
+    - {t: "08:14", event: "p03 acknowledges; enterprise customers report failed logins"}
+    - {t: "08:32", event: "p03 finds the sso-bridge TLS certificate expired at 08:00 UTC"}
+    - {t: "08:40", event: "SEV1 declared; p04 is incident commander; status page updated"}
+    - {t: "09:05", event: "Automated renewal fails again; p03 starts a manual issuance"}
+    - {t: "10:02", event: "New certificate deployed to all sso-bridge pods"}
+    - {t: "10:25", event: "Login success rate back above 99.5%; incident resolved"}
+  root_cause: >
+    cert-manager renews the sso-bridge certificate 30 days before expiry using an ACME DNS-01
+    challenge, which needs an API token for the DNS provider. That token was rotated during an
+    access review on 2026-08-28, but the Kubernetes secret cert-manager reads was never updated.
+    From 2026-09-06 every renewal attempt failed with HTTP 403. cert-manager logged the failures
+    as warnings, and there was no alert on certificate days-to-expiry, so nobody noticed until the
+    certificate expired and identity providers rejected the SAML endpoint.
+  impact:
+    customers_affected: 6200
+    orders_failed: 930
+    revenue_at_risk_usd: 74000
+    sla_breached: true
+  remediation:
+    - Issued and deployed a replacement certificate manually
+    - Updated the DNS provider token in the cert-manager secret and confirmed a successful renewal
+    - Added certificate-expiry alerts at 21 and 7 days
+  action_items:
+    - {owner: p03, item: Alert on any edge certificate expiring in under 21 days, due: 2026-10-13, status: done}
+    - {owner: p03, item: Sync the DNS provider token from the secrets manager automatically, due: 2026-10-30, status: done}
+    - {owner: p04, item: SEV1 postmortem review per POL-0001, due: 2026-10-13, status: done}
+  critical_facts:
+    - expired TLS certificate
+    - 6,200 customers
+    - 134 minutes
+
+- id: INC-0003
+  title: Ledger database migration locked checkout for 96 minutes
+  date: 2026-11-03
+  severity: SEV1
+  team: payments
+  services: [ledger-service, checkout-api]
+  classification: incident_public
+  duration_min: 96
+  summary: >
+    On November 3, checkout was effectively down for 96 minutes during peak hours because a
+    database migration locked the ledger table. 3,870 orders failed and about 9,400 customers were
+    affected. It is the largest incident of the quarter by revenue at risk.
+  timeline:
+    - {t: "16:20", event: "Alert: checkout-api P99 latency > 10 s and order success rate < 50%"}
+    - {t: "16:23", event: "p01 acknowledges; the ledger database shows hundreds of blocked queries"}
+    - {t: "16:34", event: "p01 identifies migration 0147 holding an ACCESS EXCLUSIVE lock on ledger_entries"}
+    - {t: "16:38", event: "SEV1 declared; p02 is incident commander; status page updated"}
+    - {t: "16:52", event: "Migration cancelled; lock released but the connection pool is exhausted"}
+    - {t: "17:21", event: "ledger-service pods restarted in waves; queued orders draining"}
+    - {t: "17:56", event: "Order success rate back to normal; incident resolved"}
+  root_cause: >
+    Migration 0147 added a settlement_batch_id column to ledger_entries (about 180 million rows)
+    with NOT NULL and a volatile default, gen_random_uuid(). A volatile default forces Postgres to
+    rewrite the whole table while holding an ACCESS EXCLUSIVE lock, so every ledger read and write
+    queued behind it. The migration ran through the normal deploy pipeline at 16:15 UTC because
+    the unsafe-migration linter only blocked DROP statements. Cancelling it released the lock, but
+    ledger-service connection pools had filled with stuck connections and needed rolling restarts.
+  impact:
+    customers_affected: 9400
+    orders_failed: 3870
+    revenue_at_risk_usd: 152000
+    sla_breached: true
+  remediation:
+    - Cancelled migration 0147 and confirmed the table was not modified
+    - Restarted ledger-service pods in waves to clear exhausted connection pools
+    - Re-drove queued orders from the checkout outbox
+  action_items:
+    - {owner: p01, item: Extend the migration linter to block volatile defaults and table rewrites, due: 2026-11-17, status: done}
+    - {owner: p01, item: Run large-table migrations only through the online schema change tool off-peak, due: 2026-11-24, status: open}
+    - {owner: p02, item: SEV1 postmortem review per POL-0001, due: 2026-11-10, status: done}
+    - {owner: p02, item: Agree a credit plan for affected shippers with account managers, due: 2026-11-20, status: open}
+  critical_facts:
+    - 96 minutes
+    - 3,870 orders failed
+    - database migration locked the ledger table
+
+- id: INC-0004
+  title: Session store refused writes after migration to a new cluster
+  date: 2026-10-21
+  severity: SEV2
+  team: identity
+  services: [session-store, auth-gateway]
+  classification: incident_internal
+  duration_min: 38
+  summary: >
+    For 38 minutes on October 21, new logins and token refreshes failed because the newly
+    migrated session-store cluster ran out of memory and refused writes. A configuration default,
+    noeviction, had been carried into the new cluster. The failure also triggered the driver app
+    sign-out storm in INC-0011.
+  timeline:
+    - {t: "19:40", event: "Alert: auth-gateway login failure rate > 10%"}
+    - {t: "19:42", event: "p03 acknowledges; session-store writes failing with OOM errors"}
+    - {t: "19:49", event: "Driver app sign-out reports start (see INC-0011)"}
+    - {t: "19:55", event: "p03 finds the new session-store cluster running maxmemory-policy noeviction"}
+    - {t: "20:03", event: "p03 switches the policy to volatile-lru and raises maxmemory to 24 GB"}
+    - {t: "20:18", event: "Write errors stop; login success rate normal; incident resolved"}
+  root_cause: >
+    On 2026-10-20 session-store moved to a new Redis 7 cluster provisioned from a generic
+    Terraform module. The module's parameter group defaulted maxmemory-policy to noeviction,
+    instead of the volatile-lru policy the old cluster used. Sessions carry 30-day TTLs, so
+    memory filled within about 26 hours. Once at maxmemory, Redis rejected every write with an OOM
+    error: existing sessions could still be read, but new logins and token refreshes, which both
+    write, failed.
+  impact:
+    customers_affected: 2700
+    orders_failed: 160
+    revenue_at_risk_usd: 18000
+    sla_breached: false
+  remediation:
+    - Switched maxmemory-policy to volatile-lru and raised maxmemory to 24 GB
+    - Diffed every Redis parameter between the old and new clusters
+  action_items:
+    - {owner: p03, item: Pin Redis parameters in the session-store Terraform module and diff them on plan, due: 2026-11-04, status: done}
+    - {owner: p03, item: Alert at 80% memory on session-store, due: 2026-10-28, status: done}
+    - {owner: p04, item: Add a parameter-parity checklist to the infrastructure migration runbook, due: 2026-11-15, status: open}
+  critical_facts:
+    - 38 minutes
+    - logins and token refreshes failed
+    - noeviction
+  related: [INC-0011]
+
+- id: INC-0005
+  title: Carrier payouts delayed six hours after bank API quota ran out
+  date: 2026-08-19
+  severity: SEV3
+  team: payments
+  services: [payout-worker]
+  classification: incident_public
+  duration_min: 390
+  summary: >
+    On August 19, payouts to 310 carriers were delayed by about six hours because payout-worker
+    used up its daily bank API quota on retries that could never succeed. No orders were lost and
+    no carrier was paid twice; all payouts were sent by 08:40 UTC.
+  timeline:
+    - {t: "02:10", event: "Alert: payout-worker batch stalled, bank API returning HTTP 429"}
+    - {t: "02:25", event: "p01 acknowledges (low urgency, off hours)"}
+    - {t: "03:00", event: "p01 finds the daily bank API quota exhausted by payout-worker retries"}
+    - {t: "04:30", event: "p02 asks the bank partner for a temporary quota increase"}
+    - {t: "07:45", event: "Quota increase applied; payout batch resumes"}
+    - {t: "08:40", event: "All carrier payouts sent; incident resolved"}
+  root_cause: >
+    payout-worker sends carrier payouts through a partner bank's transfer API, which allows
+    20,000 calls per day. A change released on 2026-08-18 made the worker retry any non-2xx
+    response up to five times, including HTTP 409 duplicate-transfer responses that can never
+    succeed. A backlog of about 3,600 transfers with stale idempotency keys burned the remaining
+    quota on these retries, so the scheduled 02:00 UTC batch stalled on HTTP 429 errors.
+  impact:
+    customers_affected: 310
+    orders_failed: 0
+    sla_breached: false
+  remediation:
+    - Obtained a temporary quota increase from the bank partner
+    - Stopped retrying 4xx responses and regenerated the stale idempotency keys
+  action_items:
+    - {owner: p01, item: "Retry only on 5xx responses and timeouts, never on 4xx", due: 2026-08-26, status: done}
+    - {owner: p01, item: Alert when bank API usage passes 70% of the daily quota, due: 2026-09-02, status: done}
+    - {owner: p02, item: Agree a standing emergency quota process with the bank partner, due: 2026-09-30, status: done}
+  critical_facts:
+    - 310 carriers
+    - about six hours
+    - bank API quota
+
+- id: INC-0006
+  title: Login latency spiked after a password hashing change
+  date: 2026-09-02
+  severity: SEV3
+  team: identity
+  services: [auth-gateway]
+  classification: incident_public
+  duration_min: 64
+  summary: >
+    On September 2, logins slowed to several seconds for 64 minutes after a security change raised
+    the bcrypt cost factor for passwords, quadrupling the CPU each login needed. Some users timed
+    out and gave up; turning the feature flag off fixed it.
+  timeline:
+    - {t: "15:30", event: "Alert: auth-gateway login P95 latency > 3 s"}
+    - {t: "15:34", event: "p03 acknowledges; auth-gateway CPU at 98% on all pods"}
+    - {t: "15:47", event: "p03 correlates with the 15:15 rollout of flag hash_upgrade_v2"}
+    - {t: "15:52", event: "Flag disabled; new logins use the previous cost factor"}
+    - {t: "16:10", event: "Login backlog draining"}
+    - {t: "16:34", event: "Login P95 back under 400 ms; incident resolved"}
+  root_cause: >
+    Feature flag hash_upgrade_v2 raised the bcrypt cost factor from 12 to 14 and re-hashed each
+    password on the user's next successful login. Every step in cost factor doubles the work, so
+    each login needed four times the CPU, and logins that triggered a re-hash paid that cost
+    twice. auth-gateway's pod count was sized for cost 12, so at afternoon peak the pods hit their
+    CPU limits and login requests queued for seconds.
+  impact:
+    customers_affected: 1100
+    orders_failed: 45
+    sla_breached: false
+  remediation:
+    - Disabled hash_upgrade_v2
+    - Planned a gradual rollout of the higher cost factor with added capacity
+  action_items:
+    - {owner: p03, item: Load-test password hashing changes at twice peak traffic before rollout, due: 2026-09-16, status: done}
+    - {owner: p03, item: Re-enable hash_upgrade_v2 at 5% of logins with a CPU guardrail, due: 2026-10-01, status: done}
+    - {owner: p04, item: Require a capacity review for auth changes in the flag rollout template, due: 2026-09-30, status: done}
+  critical_facts:
+    - logins slowed
+    - bcrypt cost factor
+    - 64 minutes
+
+- id: INC-0007
+  title: Warehouse and leadership dashboards fell nine hours behind
+  date: 2026-10-14
+  severity: SEV2
+  team: data-platform
+  services: [event-pipeline, warehouse-loader, metrics-api]
+  classification: incident_public
+  duration_min: 540
+  summary: >
+    On October 14, warehouse data and leadership dashboards fell up to 9 hours behind. The event
+    pipeline lost its Kafka brokers during the DNS incident INC-0008, then got stuck rebalancing
+    when they came back. The dashboards kept showing stale numbers without any warning.
+  timeline:
+    - {t: "10:05", event: "Alert: event-pipeline consumer lag > 2 million events"}
+    - {t: "10:09", event: "p05 acknowledges; brokers unreachable from consumers (see INC-0008)"}
+    - {t: "10:57", event: "DNS restored by Infrastructure; consumers reconnect"}
+    - {t: "11:20", event: "p05 sees the consumer group stuck in continuous rebalances; lag still growing"}
+    - {t: "12:40", event: "p05 raises max.poll.interval.ms and lowers max.poll.records; group stabilizes"}
+    - {t: "16:30", event: "Backlog drained to warehouse-loader; dashboards catching up"}
+    - {t: "19:05", event: "Warehouse freshness back under 15 minutes; incident resolved"}
+  root_cause: >
+    During INC-0008 the event-pipeline consumers could not reach their Kafka brokers for 52
+    minutes. When DNS came back, each consumer fetched batches of 2,000 large shipment events from
+    the backlog. Processing a batch took longer than max.poll.interval.ms (60 s), so the broker
+    evicted the consumer and started a rebalance that paused every consumer in the group. The
+    group spent over an hour rebalancing instead of consuming. Meanwhile metrics-api served the
+    last loaded values with no freshness indicator, so delivery KPIs looked current but were up to
+    9 hours old.
+  impact:
+    customers_affected: 120
+    orders_failed: 0
+    sla_breached: false
+  remediation:
+    - Raised max.poll.interval.ms to 300 s and lowered max.poll.records to 250
+    - Replayed the backlog into warehouse-loader
+  action_items:
+    - {owner: p05, item: Size max.poll.records from measured processing time and alert on rebalance rate, due: 2026-10-28, status: done}
+    - {owner: p05, item: Return a data-freshness timestamp and stale warning from metrics-api, due: 2026-11-11, status: done}
+    - {owner: p06, item: Publish a dashboard freshness SLO to leadership reporting owners, due: 2026-11-30, status: open}
+  critical_facts:
+    - 9 hours behind
+    - stale numbers without any warning
+    - INC-0008
+  related: [INC-0008]
+
+- id: INC-0008
+  title: Internal DNS change made the data.internal zone unresolvable
+  date: 2026-10-14
+  severity: SEV2
+  team: infra
+  services: [dns-internal, k8s-prod-east]
+  classification: incident_internal
+  duration_min: 52
+  summary: >
+    For 52 minutes on October 14, services in k8s-prod-east could not resolve names in the
+    data.internal zone after a DNS cleanup change removed its forwarding rule. Kafka and the
+    warehouse were unreachable, which caused the data delay in INC-0007.
+  timeline:
+    - {t: "09:58", event: "CoreDNS configuration change merged and applied by CI"}
+    - {t: "10:02", event: "Alert: dns-internal NXDOMAIN rate for data.internal > 50%"}
+    - {t: "10:06", event: "p07 acknowledges; Kafka and warehouse hostnames fail to resolve"}
+    - {t: "10:21", event: "p07 finds the data.internal forward block removed by the change"}
+    - {t: "10:38", event: "Revert applied; CoreDNS pods reload the configuration"}
+    - {t: "10:54", event: "Resolution success back to 100%; incident resolved"}
+  root_cause: >
+    A cleanup change to the dns-internal CoreDNS Corefile was meant to remove a stub zone for a
+    decommissioned staging domain, but it also deleted the forward block for data.internal, the
+    private zone that holds the Kafka brokers and warehouse endpoints. CI validated only the file's
+    syntax, so the change merged. CoreDNS reloads its configuration automatically, so the change
+    reached every node within 30 seconds; cached answers hid the failure for about four minutes.
+  impact:
+    customers_affected: 0
+    orders_failed: 0
+    sla_breached: false
+  remediation:
+    - Reverted the Corefile change
+    - Confirmed resolution for every private zone from each node pool
+  action_items:
+    - {owner: p07, item: Add post-deploy DNS smoke tests that resolve one name per private zone, due: 2026-10-21, status: done}
+    - {owner: p07, item: Roll out CoreDNS configuration changes to one node pool first, due: 2026-11-04, status: done}
+    - {owner: p08, item: Require Infrastructure review for changes touching dns-internal, due: 2026-10-28, status: done}
+  critical_facts:
+    - 52 minutes
+    - data.internal
+    - INC-0007
+  related: [INC-0007]
+
+- id: INC-0009
+  title: Shipment weights missing in the warehouse after an event field rename
+  date: 2026-11-12
+  severity: SEV3
+  team: data-platform
+  services: [warehouse-loader, event-pipeline]
+  classification: incident_internal
+  duration_min: 185
+  summary: >
+    From November 10 to 12, 3.1% of shipment rows reached the warehouse with no weight because a
+    producer renamed a field without a schema version change. A data-quality check caught it after
+    two days, and the rows were backfilled the same afternoon.
+  timeline:
+    - {t: "13:15", event: "Alert: null rate on shipments.weight_kg > 3% (data-quality monitor)"}
+    - {t: "13:30", event: "p05 acknowledges; nulls began on 2026-11-10 at 09:00 UTC"}
+    - {t: "14:05", event: "p05 traces it to a rename of shipment_weight_kg to weight_kg in the event"}
+    - {t: "14:40", event: "warehouse-loader mapping updated to accept both field names"}
+    - {t: "15:50", event: "Backfill of two days of affected rows started"}
+    - {t: "16:20", event: "Backfill complete; null rate back to 0.02%; incident resolved"}
+  root_cause: >
+    A producer team renamed shipment_weight_kg to weight_kg in the shipment.created event without
+    bumping the schema version, and the schema registry ran this topic in NONE compatibility mode,
+    so nothing rejected the change. warehouse-loader parses events leniently and maps missing
+    fields to NULL instead of failing, so for two days every row from the updated producer, 3.1% of
+    shipment rows, loaded with no weight.
+  impact:
+    customers_affected: 0
+    orders_failed: 0
+    sla_breached: false
+  remediation:
+    - Mapped both field names in warehouse-loader
+    - Backfilled two days of shipment rows from the raw event archive
+  action_items:
+    - {owner: p05, item: Set the shipments topic to BACKWARD compatibility in the schema registry, due: 2026-11-19, status: done}
+    - {owner: p05, item: Send events missing required fields to a dead-letter queue instead of loading NULLs, due: 2026-12-03, status: open}
+    - {owner: p06, item: Tell finance analytics that the weight-based billing report was corrected, due: 2026-11-14, status: done}
+  critical_facts:
+    - 3.1% of shipment rows
+    - after two days
+    - renamed a field
+
+- id: INC-0010
+  title: Production cluster hit its autoscaler cap during peak traffic
+  date: 2026-08-27
+  severity: SEV3
+  team: infra
+  services: [k8s-prod-east, edge-lb]
+  classification: incident_public
+  duration_min: 25
+  summary: >
+    On August 27, about 2% of requests to Northwind Freight's web apps failed for 25 minutes
+    because the production cluster could not add capacity: its autoscaler was still capped at 40
+    nodes after a switch to smaller machines.
+  timeline:
+    - {t: "14:12", event: "Alert: edge-lb 503 rate > 1% for k8s-prod-east upstreams"}
+    - {t: "14:15", event: "p07 acknowledges; 61 pods pending, cluster autoscaler at its maximum"}
+    - {t: "14:20", event: "p07 finds the general node group capped at 40 nodes"}
+    - {t: "14:26", event: "Node group maximum raised to 80; new nodes provisioning"}
+    - {t: "14:37", event: "Pending pods scheduled; 503 rate below 0.1%; incident resolved"}
+  root_cause: >
+    On 2026-08-20 the general-purpose node group in k8s-prod-east moved from 16-vCPU to 8-vCPU
+    instances to cut cost. The cluster autoscaler's maximum stayed at 40 nodes, a limit sized for
+    the larger instances, so real headroom halved. At afternoon peak the autoscaler reached the
+    cap, 61 pods stayed Pending, and edge-lb returned HTTP 503 for requests routed to the
+    overloaded upstreams.
+  impact:
+    customers_affected: 870
+    orders_failed: 96
+    revenue_at_risk_usd: 9500
+    sla_breached: false
+  remediation:
+    - Raised the node group maximum from 40 to 80 nodes
+    - Added an alert when the autoscaler is near its limit
+  action_items:
+    - {owner: p07, item: Express node group limits in vCPU instead of node count, due: 2026-09-10, status: done}
+    - {owner: p07, item: Alert when the autoscaler is within 10% of its maximum for 5 minutes, due: 2026-09-03, status: done}
+    - {owner: p08, item: Add a capacity check to the instance-type change process, due: 2026-09-17, status: done}
+  critical_facts:
+    - 2% of requests
+    - 25 minutes
+    - capped at 40 nodes
+
+- id: INC-0011
+  title: Driver app sign-out storm amplified an identity outage
+  date: 2026-10-21
+  severity: SEV2
+  team: mobile
+  services: [driver-app-ios, driver-app-android, push-service]
+  classification: incident_public
+  duration_min: 71
+  summary: >
+    On October 21, about 14,000 drivers were signed out of the driver app for up to 71 minutes.
+    The trigger was the identity outage in INC-0004, but the app made it worse: it retried with no
+    backoff and cleared sessions after three failures, creating a traffic storm that slowed
+    recovery.
+  timeline:
+    - {t: "19:45", event: "Alert: auth-gateway token refresh requests at 9x normal"}
+    - {t: "19:48", event: "p09 acknowledges; drivers report forced sign-outs on iOS and Android"}
+    - {t: "19:58", event: "p09 links the spike to session-store write failures (INC-0004)"}
+    - {t: "20:10", event: "Remote config disables background token refresh in the driver apps"}
+    - {t: "20:18", event: "Identity fix lands (INC-0004); refresh errors stop but retry backlog persists"}
+    - {t: "20:40", event: "Server-side rate limit on the refresh endpoint applied; traffic normalizes"}
+    - {t: "20:56", event: "Drivers able to sign in again; incident resolved"}
+  root_cause: >
+    Driver app versions 6.6 and 6.7 refresh the auth token in the background every 15 minutes.
+    When auth-gateway returned errors during INC-0004, the refresh client retried immediately with
+    no backoff or jitter, and after three failures it cleared the local session, forcing a
+    sign-out. Thousands of devices retried in lockstep and then all tried to sign in again,
+    multiplying auth-gateway traffic ninefold and keeping it overloaded after the identity fix.
+  impact:
+    customers_affected: 1950
+    orders_failed: 640
+    revenue_at_risk_usd: 23000
+    sla_breached: true
+  remediation:
+    - Disabled background token refresh through remote config
+    - Rate-limited the token refresh endpoint on auth-gateway
+    - Shipped hotfix 6.7.1 with exponential backoff and jitter
+  action_items:
+    - {owner: p09, item: Ship exponential backoff with jitter for token refresh in 6.7.1, due: 2026-10-28, status: done}
+    - {owner: p09, item: "Clear the local session only on HTTP 401, never on network or 5xx errors", due: 2026-11-11, status: done}
+    - {owner: p10, item: Add a client retry review to the mobile release checklist, due: 2026-11-25, status: open}
+  critical_facts:
+    - 14,000 drivers
+    - retried with no backoff
+    - INC-0004
+  related: [INC-0004]
+
+- id: INC-0012
+  title: Android driver app 6.8.0 crashed for drivers sharing approximate location
+  date: 2026-11-18
+  severity: SEV3
+  team: mobile
+  services: [driver-app-android]
+  classification: incident_public
+  duration_min: 250
+  summary: >
+    On November 18, Android driver app 6.8.0 crashed on the route screen for drivers who share
+    only approximate location, after an upgrade of the maps SDK. The release was paused at 20% of
+    Android drivers, and the 6.8.1 hotfix rolled out the same afternoon.
+  timeline:
+    - {t: "11:30", event: "Alert: driver-app-android crash-free sessions < 95% on 6.8.0 (crash reporter)"}
+    - {t: "11:41", event: "p09 acknowledges; crashes limited to Android 12+ devices with approximate location"}
+    - {t: "12:05", event: "p09 pauses the 6.8.0 staged rollout at 20%"}
+    - {t: "12:50", event: "Crash traced to a null location accuracy from maps SDK 21.3"}
+    - {t: "14:10", event: "Hotfix 6.8.1 pins maps SDK 21.2 and goes to expedited store review"}
+    - {t: "15:40", event: "6.8.1 rolling out; crash rate falling; incident resolved"}
+  root_cause: >
+    Android driver app 6.8.0 upgraded the third-party maps SDK from 21.2 to 21.3. On Android 12
+    and later, when a driver grants only approximate location, SDK 21.3 returns a null accuracy
+    object, and the app's route-snapping code dereferences it on the main thread, crashing the
+    route screen. Every QA device had precise location granted, so the code path was never
+    exercised before release.
+  impact:
+    customers_affected: 420
+    orders_failed: 0
+    sla_breached: false
+  remediation:
+    - Paused the 6.8.0 staged rollout at 20%
+    - Shipped 6.8.1 pinned to maps SDK 21.2
+  action_items:
+    - {owner: p09, item: Add approximate-location devices to the Android QA matrix, due: 2026-11-25, status: done}
+    - {owner: p09, item: Wrap maps SDK location callbacks in null-safe adapters, due: 2026-12-02, status: open}
+    - {owner: p10, item: Hold third-party SDK upgrades at a 1% rollout for 48 hours, due: 2026-12-09, status: open}
+  critical_facts:
+    - 6.8.0
+    - approximate location
+    - paused at 20%

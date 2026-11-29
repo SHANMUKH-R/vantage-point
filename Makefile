@@ -7,3 +7,7 @@ test: ; uv run pytest -q
 up:   ; docker compose up -d --wait
 down: ; docker compose down
 psql: ; docker compose exec db psql -U vp
+
+.PHONY: data validate-data
+data:          ; uv run python scripts/render_docs.py
+validate-data: ; uv run python scripts/validate_data.py
