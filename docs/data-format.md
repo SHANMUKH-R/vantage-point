@@ -67,7 +67,7 @@ users:                       # the 3 accounts the app logs in as
   - id: u_exec
     name: Ingrid Solheim
     persona: executive
-    groups: [exec, mgmt]
+    groups: [exec]
 
 doc_classes:                 # authorization is by class -> allowed_groups
   - {id: incident_public,    allowed_groups: [eng, mgmt, exec]}
