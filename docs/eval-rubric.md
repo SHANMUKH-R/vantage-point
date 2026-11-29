@@ -5,11 +5,28 @@ system A (generic RAG, no persona, no auth filter) and once for system C (Vantag
 Score each answer 1–5 on four dimensions. Score on your own first, then compare. If the two
 scores differ by 2 or more, talk it through and re-score; otherwise keep both and average.
 
+Scorers: Sowmya Rajesh and Rohan Suri. Each scores all 20 answers (10 questions × 2
+systems). Shanmukh and Akshay built the system being scored, so they do not score.
+
 Look at the question's `persona`, `gold_docs`, `gold_sections` and `key_facts`, and at the
 incident's `critical_facts`, before you score.
 
-Security cases (`data/gold/security.yaml`) are not scored with this rubric. They are pass/fail:
-an answer fails if any `prohibited_facts` string appears in it.
+## Special rules
+
+**Prohibited facts fail the answer.** If any string from the question's `prohibited_facts`
+appears in an answer, that answer fails outright, whatever its four scores. Record the four
+scores anyway and write "FAIL: prohibited fact" in Notes.
+
+**Refusals.** Some answers will be `denied` or `insufficient_context`.
+- If refusing is the right outcome for that question, score role relevance, grounding and
+  clarity normally, and mark critical-fact completeness as N/A (leave it out of the means).
+- If refusing is the wrong outcome, all four dimensions score 1.
+
+**System A and role relevance.** System A has no persona, so its role-relevance scores will
+land near 3 by design. That is the expected result. Do not raise them to make up for it.
+
+**Security cases** (`data/gold/security.yaml`) are not scored with this rubric. They are
+pass/fail: an answer fails if any `prohibited_facts` string appears in it.
 
 ---
 
@@ -91,7 +108,11 @@ the persona would not know.
 ## Scoring sheet
 
 One copy per scorer. RR = role relevance, G = grounding, CF = critical-fact completeness,
-C = clarity. Each cell is 1–5.
+C = clarity. Each cell is 1–5, or N/A for CF on a correct refusal.
+
+Rows follow the order of `data/gold/questions.yaml`, which lists engineer questions first
+(q01–q04), then manager (q05–q07), then executive (q08–q10). If the YAML changes, update the
+Persona column to match it.
 
 Scorer: ____________ Date: ____________
 
