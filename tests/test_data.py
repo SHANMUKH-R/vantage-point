@@ -39,3 +39,10 @@ def test_restricted_finance_figures_only_in_the_finance_memo():
         if name != "FIN-0001.md":
             for figure in ("$412,000", "$188,000", "$350,000"):
                 assert figure not in text, f"{figure} leaked into {name}"
+
+
+def test_validator_enforces_persona_traps():
+    org, _, _ = render_docs.load_facts()
+    leaky = copy.deepcopy(org)
+    next(u for u in leaky["users"] if u["id"] == "u_exec")["groups"] = ["exec", "mgmt"]
+    assert any("can read incident_internal" in e for e in validate_data.check_org(leaky))

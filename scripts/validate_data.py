@@ -36,6 +36,8 @@ SEVERITY_COUNTS = {"SEV1": 2, "SEV2": 5, "SEV3": 5}
 CLASS_COUNTS = {"incident_public": 8, "incident_internal": 4}
 FIRST_DATE, LAST_DATE = date(2026, 8, 1), date(2026, 11, 20)
 ACTION_STATUSES = {"done", "open"}
+# The spec's deliberate traps: these personas must NOT be able to read these doc classes.
+PERSONA_TRAPS = {"engineer": "finance_restricted", "executive": "incident_internal"}
 INCIDENT_ID = re.compile(r"^INC-\d{4}$")
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 H2 = re.compile(r"^## (.+)$", re.MULTILINE)
@@ -56,6 +58,10 @@ def check_org(org: dict) -> list[str]:
     for user in org.get("users") or []:
         if not user.get("groups"):
             errors.append(f"org.yaml: user {user['id']} has no groups")
+        elif user.get("persona") in PERSONA_TRAPS:
+            blocked = PERSONA_TRAPS[user["persona"]]
+            if readable_by(user, blocked, org):
+                errors.append(f"org.yaml: {user['id']} ({user['persona']}) can read {blocked}")
     return errors
 
 
