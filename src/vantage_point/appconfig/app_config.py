@@ -1,9 +1,10 @@
 """Typed settings loaded from the environment and a local .env file."""
 
+from pathlib import Path
 from typing import Any, cast
 
 from fastapi import Request
-from pydantic import Field, PostgresDsn
+from pydantic import Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +21,12 @@ class AppConfig(BaseSettings):
     database_url: PostgresDsn = Field(repr=False)
     guardrails: bool = True
     health_status: str = Field(default="Ok", min_length=1)
+    db_pool_max_size: int = Field(default=10, ge=1)
+    db_pool_timeout: float = Field(default=10, gt=0)
+    data_dir: Path = Path("data")
+    groq_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
+    groq_model: str = Field(default="llama-3.3-70b-versatile", min_length=1)
+    groq_timeout: float = Field(default=30, gt=0)
 
     def __init__(self, **values: Any) -> None:
         """Allow required fields to come from BaseSettings' environment sources."""
