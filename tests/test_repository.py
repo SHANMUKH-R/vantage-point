@@ -126,7 +126,7 @@ def test_insert_chunks_rejects_count_mismatch(repository):
 
 
 def test_ask_unknown_user_returns_404(db_pool, monkeypatch):
-    def unexpected_agent_call(*args):
+    def unexpected_agent_call(*args, repository, llm):
         pytest.fail("Unknown users must never reach the agent")
 
     monkeypatch.setattr(agent, "answer", unexpected_agent_call)
