@@ -13,6 +13,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "sentence-transformers>=3.0",
     "torch>=2.4",
+    "streamlit>=1.40,<2",
 ]
 
 [dependency-groups]
