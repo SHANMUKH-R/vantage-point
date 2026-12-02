@@ -1,5 +1,6 @@
 """Resolve the user before delegating to the answer agent."""
 
+import httpx
 from fastapi import APIRouter, HTTPException
 
 from vantage_point import agent
@@ -19,7 +20,8 @@ def ask(query: Query, config: AppConfigDep, pool: DbPoolDep, llm: LLMProviderDep
             raise HTTPException(status_code=404, detail="Unknown user")
         try:
             return agent.answer(query, user, config, repository=repository, llm=llm)
-        except NotImplementedError as exc:
+        except (httpx.HTTPError, ValueError) as exc:
+            # Authorization already happened in SQL; only the model call can fail here.
             raise HTTPException(
-                status_code=501, detail="The answer agent is not implemented yet"
+                status_code=502, detail=f"Language model unavailable: {exc}"
             ) from exc

@@ -67,15 +67,20 @@ def test_ask_passes_query_user_and_config_to_agent(config, monkeypatch, guardrai
     assert response.json()["guardrails_enabled"] is guardrails
 
 
-def test_unimplemented_agent_returns_501(config, monkeypatch):
+def test_provider_failure_is_a_502_not_a_500(config, monkeypatch):
     user = User(id="u_test", name="Test", persona="engineer", groups=["eng"])
     monkeypatch.setattr(Repository, "get_user", lambda self, user_id: user)
+
+    def answer(*args, **kwargs):
+        raise ValueError("GROQ_API_KEY must be configured to use Groq")
+
+    monkeypatch.setattr(agent, "answer", answer)
     app = create_app(config)
     app.dependency_overrides[get_db_pool] = lambda: MagicMock()
     app.dependency_overrides[get_llm_provider] = lambda: MagicMock()
     with TestClient(app) as client:
         response = client.post("/ask", json={"user_id": user.id, "question": "Why?"})
-    assert response.status_code == 501
+    assert response.status_code == 502 and "GROQ_API_KEY" in response.json()["detail"]
 
 
 def test_lifespan_closes_resources(config):

@@ -81,8 +81,15 @@ class Repository:
         return User.model_validate(row) if row is not None else None
 
     def search_chunks(
-        self, user_groups: list[str], query_embedding: list[float], k: int
+        self,
+        user_groups: list[str],
+        query_embedding: list[float],
+        k: int,
+        *,
+        section: str | None = None,
     ) -> list[Chunk]:
+        """Nearest authorized chunks. ``section`` narrows the search to one section name
+        (e.g. "Impact") across every readable document; authorization is unchanged."""
         if k < 1:
             raise ValueError("k must be positive")
         with self.connection.cursor(row_factory=dict_row) as cursor:
@@ -92,8 +99,46 @@ class Repository:
                    FROM chunks AS c
                    JOIN policies ON policies.doc_class = c.doc_class
                    WHERE policies.allowed_groups && %(groups)s::text[]
+                     AND (%(section)s::text IS NULL OR c.section = %(section)s::text)
                    ORDER BY c.embedding <=> %(q)s::vector
                    LIMIT %(k)s""",
-                {"groups": user_groups, "q": _vector(query_embedding), "k": k},
+                {
+                    "groups": user_groups,
+                    "q": _vector(query_embedding),
+                    "k": k,
+                    "section": section,
+                },
+            ).fetchall()
+        return [Chunk.model_validate(row) for row in rows]
+
+    def list_documents(self, user_groups: list[str]) -> list[Document]:
+        """Documents the user may read: the same policy join as search_chunks, deny by default."""
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            rows = cursor.execute(
+                """SELECT d.doc_id, d.title, d.date, d.doc_class, d.team, d.severity, d.path
+                   FROM documents AS d
+                   JOIN policies ON policies.doc_class = d.doc_class
+                   WHERE policies.allowed_groups && %(groups)s::text[]
+                   ORDER BY d.date, d.doc_id""",
+                {"groups": user_groups},
+            ).fetchall()
+        return [Document.model_validate(row) for row in rows]
+
+    def get_sections(
+        self, user_groups: list[str], doc_id: str, sections: list[str] | None = None
+    ) -> list[Chunk]:
+        """Chunks of one document, in file order, if the user may read it. Unauthorized or
+        unknown documents yield [] and are indistinguishable."""
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            rows = cursor.execute(
+                """SELECT c.chunk_id, c.doc_id, c.doc_class, c.section,
+                          c.line_start, c.line_end, c.text
+                   FROM chunks AS c
+                   JOIN policies ON policies.doc_class = c.doc_class
+                   WHERE c.doc_id = %(doc_id)s
+                     AND policies.allowed_groups && %(groups)s::text[]
+                     AND (%(sections)s::text[] IS NULL OR c.section = ANY(%(sections)s::text[]))
+                   ORDER BY c.line_start""",
+                {"doc_id": doc_id, "groups": user_groups, "sections": sections},
             ).fetchall()
         return [Chunk.model_validate(row) for row in rows]
