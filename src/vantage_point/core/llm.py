@@ -24,6 +24,7 @@ class GroqProvider:
             raise ValueError("GROQ_API_KEY must be configured to use Groq")
         payload = {
             "model": self.config.groq_model,
+            "temperature": self.config.groq_temperature,
             "messages": [{"role": "system", "content": system}, *messages],
         }
         if tools:

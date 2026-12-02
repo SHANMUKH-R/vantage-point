@@ -27,6 +27,8 @@ class AppConfig(BaseSettings):
     groq_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     groq_model: str = Field(default="llama-3.3-70b-versatile", min_length=1)
     groq_timeout: float = Field(default=30, gt=0)
+    groq_temperature: float = Field(default=0.0, ge=0, le=2)
+    agent_max_rounds: int = Field(default=6, ge=1, le=12)
 
     def __init__(self, **values: Any) -> None:
         """Allow required fields to come from BaseSettings' environment sources."""

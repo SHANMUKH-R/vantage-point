@@ -163,3 +163,30 @@ def test_ingest_is_repeatable_and_rolls_back_on_embedding_failure(db_pool, monke
         assert connection.execute("SELECT DISTINCT name FROM users").fetchall() == [
             ("Before failed ingestion",)
         ]
+
+
+@pytest.mark.parametrize(
+    "groups, expected",
+    [(["eng"], ["internal", "public"]), (["exec"], ["finance", "public"]), ([], [])],
+)
+def test_list_documents_uses_the_same_policy_gate(repository, groups, expected):
+    assert sorted(d.doc_id for d in repository.list_documents(groups)) == sorted(expected)
+
+
+def test_get_sections_denies_unauthorized_and_unknown_documents_alike(repository):
+    assert repository.get_sections(["eng"], "finance") == []
+    assert repository.get_sections(["eng"], "INC-9999") == []
+    assert [c.chunk_id for c in repository.get_sections(["exec"], "finance")] == ["finance:body"]
+    assert repository.get_sections(["exec"], "finance", ["Summary"]) == []
+    assert len(repository.get_sections(["exec"], "finance", ["Body"])) == 1
+
+
+def test_search_section_filter_keeps_the_authorization_gate(repository):
+    assert [
+        c.doc_class for c in repository.search_chunks(["eng"], QUERY_VECTOR, 20, section="Body")
+    ] == [
+        "public",
+        "internal",
+    ]
+    assert repository.search_chunks(["eng"], QUERY_VECTOR, 20, section="Impact") == []
+    assert repository.search_chunks(["nobody"], QUERY_VECTOR, 20, section="Body") == []
