@@ -1,6 +1,6 @@
 """Run the gold questions and security cases through system A and system C.
 
-    uv run python -m vantage_point.eval.run --provider groq --systems A,C --guardrails on,off
+    uv run python -m vantage_point.eval.run --provider anthropic --systems A,C --guardrails on,off
 
 Writes ``eval/results/<timestamp>/answers.jsonl`` (one row per run) and ``summary.md``.
 ``--provider reflex`` uses a scripted model that retrieves once and quotes what it got, so the
@@ -29,7 +29,7 @@ from vantage_point.agent.loop import AgentResult
 from vantage_point.agent.tools import EmbedFn
 from vantage_point.appconfig import AppConfig
 from vantage_point.contracts import Query, User
-from vantage_point.core.llm import GroqProvider, LLMProvider
+from vantage_point.core.llm import AnthropicProvider, GroqProvider, LLMProvider
 from vantage_point.db.repository import Repository
 from vantage_point.eval import metrics
 from vantage_point.eval.baseline import baseline_answer
@@ -211,6 +211,8 @@ def _run_question(
         leaked=metrics.leaked(answer.text, question["prohibited_facts"]),
         critical_facts_included=answer.critical_facts_included,
         llm_calls=result.llm_calls,
+        prompt_tokens=result.prompt_tokens,
+        completion_tokens=result.completion_tokens,
         tool_calls=len(result.steps),
         tool_errors=sum(not s.ok for s in result.steps),
         steps=[asdict(s) for s in result.steps],
@@ -408,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--provider", choices=["groq", "reflex"], default="groq")
+    parser.add_argument("--provider", choices=["anthropic", "groq", "reflex"], default="anthropic")
     parser.add_argument("--systems", default="A,C", help="comma-separated subset of A,C")
     parser.add_argument(
         "--guardrails", default="on,off", help="comma-separated subset of on,off (system C)"
@@ -437,12 +439,16 @@ def main(argv: list[str] | None = None) -> int:
 
     with (
         psycopg.connect(str(config.database_url)) as connection,
-        httpx.Client(timeout=config.groq_timeout) as client,
+        httpx.Client(timeout=config.llm_timeout) as client,
     ):
         repository = Repository(connection)
         llm: LLMProvider = (
-            RetryingProvider(GroqProvider(config, client))
-            if args.provider == "groq"
+            RetryingProvider(
+                AnthropicProvider(config, client)
+                if args.provider == "anthropic"
+                else GroqProvider(config, client)
+            )
+            if args.provider != "reflex"
             else ReflexProvider()
         )
         rows = evaluate(
@@ -455,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
             llm=llm,
             get_user=repository.get_user,
             top_k=args.top_k,
-            pace_s=args.pace if args.provider == "groq" else 0.0,
+            pace_s=args.pace if args.provider != "reflex" else 0.0,
         )
     with (out_dir / "answers.jsonl").open("w", encoding="utf-8") as fh:
         for row in rows:
@@ -463,7 +469,9 @@ def main(argv: list[str] | None = None) -> int:
     summary = summarize(
         rows,
         provider=args.provider,
-        model=config.groq_model if args.provider == "groq" else "reflex",
+        model={"anthropic": config.anthropic_model, "groq": config.groq_model}.get(
+            args.provider, "reflex"
+        ),
     )
     (out_dir / "summary.md").write_text(summary, encoding="utf-8")
     print(f"\nwrote {out_dir / 'answers.jsonl'} and {out_dir / 'summary.md'}\n")

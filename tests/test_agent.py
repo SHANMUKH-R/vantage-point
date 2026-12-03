@@ -93,7 +93,7 @@ class FakeRepository:
         allowed = self._allowed(groups)
         return [d for d in DOCS if d.doc_class in allowed]
 
-    def search_chunks(self, groups, vector, k, *, section=None):
+    def search_chunks(self, groups, vector, k, *, section=None, query_text=None, **filters):
         allowed = self._allowed(groups)
         hits = [c for c in CHUNKS if c.doc_class in allowed]
         if section is not None:
@@ -572,3 +572,54 @@ def test_retrieve_can_be_narrowed_to_one_section_across_documents():
     hits = box.retrieve_evidence("customers affected", section="Impact")["evidence"]
     assert [h["chunk_id"] for h in hits] == ["INC-0001:impact", "INC-0003:impact"]
     assert "valid_values" in box.retrieve_evidence("x", section="Costs")
+
+
+def test_search_budget_nudges_the_model_to_submit():
+    searching = tool_call(("retrieve_evidence", {"query": "cost summary"}))
+    llm = ScriptedLLM(
+        searching,
+        searching,
+        searching,
+        searching,
+        tool_call(
+            ("submit_answer", {"text": "No cost data.", "citations": [], "status": "denied"})
+        ),
+    )
+    result = run(
+        Query(user_id="u_eng", question="What did Q4 cost?"),
+        ENG,
+        config(agent_max_rounds=8),
+        repository=FakeRepository(),
+        llm=llm,
+        embed_fn=embed,
+    )
+    nudges = [
+        m for c in llm.calls for m in c["messages"] if "search budget" in str(m.get("content"))
+    ]
+    assert nudges and result.answer.status == "denied" and result.llm_calls == 5
+    assert llm.calls[4]["messages"][-1]["content"].startswith("You have used your search budget")
+
+
+def test_figures_from_retrieved_but_uncited_sections_get_their_citation_added():
+    box = Toolbox(FakeRepository(), ENG, Query(user_id="u_eng", question="q"), DATA_DIR, embed)
+    box.retrieve_evidence("anything")  # INC-0001 root cause + impact, INC-0003 impact
+    report = box.verify_grounding(
+        "412 orders failed in September; the November outage failed 3,870 orders.",
+        ["INC-0001:impact"],
+    )
+    assert report["ok"] is True and report["ungrounded_numbers"] == []
+    assert report["added_citations"] == ["INC-0003:impact"]
+    assert report["valid_citations"] == ["INC-0001:impact", "INC-0003:impact"]
+    still_bad = box.verify_grounding("It cost $999,000.", ["INC-0001:impact"])
+    assert still_bad["ungrounded_numbers"] == ["$999,000"] and still_bad["added_citations"] == []
+
+
+def test_verifier_never_names_a_critical_fact_the_model_has_not_retrieved():
+    box = Toolbox(FakeRepository(), ENG, Query(user_id="u_eng", question="q"), DATA_DIR, embed)
+    box.retrieve_evidence("anything")  # INC-0003 impact only, not its summary
+    report = box.verify_grounding("The outage lasted 96 minutes.", ["INC-0003:impact"])
+    # "database migration locked the ledger table" lives in the Summary, which was not
+    # retrieved: it must not be listed as missing text, only as a section to read.
+    assert "database migration locked the ledger table" not in report["critical_facts_missing"]
+    assert report["sections_to_read"] == ["INC-0003 > Summary"]
+    assert "3,870 orders failed" in report["critical_facts_missing"]  # present in retrieved text

@@ -21,9 +21,17 @@ from vantage_point.appconfig import AppConfig
 from vantage_point.contracts import Answer, Citation, Query, User
 from vantage_point.core.llm import LLMProvider
 from vantage_point.db.repository import Repository
+from vantage_point.observability.metrics import record_run
 
 FINISH_NUDGE = (
     "Finish by calling submit_answer with text, citations (chunk ids you retrieved) and status."
+)
+SEARCH_BUDGET = 4
+STOP_SEARCHING_NUDGE = (
+    "You have used your search budget. Do not call retrieve_evidence or select_sections again. "
+    "Call submit_answer now: answer from the evidence you already have, or use status "
+    '"insufficient_context" (or "denied" for a kind of document you cannot read) and say which '
+    "part of the question you could not answer."
 )
 MALFORMED_NUDGE = (
     "Your last tool call was malformed and was not executed. Call one tool at a time with "
@@ -44,6 +52,8 @@ class AgentResult:
     blocked_by: str | None = None
     verification: guardrails.Verification | None = None
     retrieved_chunk_ids: list[str] = field(default_factory=list)
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
 
 
 def _denied(query: Query, user: User, config: AppConfig, text: str) -> Answer:
@@ -57,6 +67,21 @@ def _denied(query: Query, user: User, config: AppConfig, text: str) -> Answer:
 
 
 def run(
+    query: Query,
+    user: User,
+    config: AppConfig,
+    *,
+    repository: Repository,
+    llm: LLMProvider,
+    embed_fn: EmbedFn | None = None,
+) -> AgentResult:
+    """One question in, one AgentResult out; every run is recorded (metrics + one event)."""
+    result = _run(query, user, config, repository=repository, llm=llm, embed_fn=embed_fn)
+    record_run(user, result, getattr(llm, "name", type(llm).__name__))
+    return result
+
+
+def _run(
     query: Query,
     user: User,
     config: AppConfig,
@@ -116,6 +141,9 @@ def run(
             messages.append({"role": "user", "content": MALFORMED_NUDGE})
             continue
         result.llm_calls += 1
+        usage = response.get("usage") or {}
+        result.prompt_tokens += int(usage.get("prompt_tokens") or 0)
+        result.completion_tokens += int(usage.get("completion_tokens") or 0)
         message = response["choices"][0]["message"]
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
@@ -139,6 +167,13 @@ def run(
                 }
             )
         if toolbox.submission is None:
+            searches = sum(
+                step.tool in {"retrieve_evidence", "select_sections"} for step in result.steps
+            )
+            if searches >= SEARCH_BUDGET and not any(
+                m.get("content") == STOP_SEARCHING_NUDGE for m in messages
+            ):
+                messages.append({"role": "user", "content": STOP_SEARCHING_NUDGE})
             continue
         submission = toolbox.submission
         if config.guardrails and submission.status == "answered":

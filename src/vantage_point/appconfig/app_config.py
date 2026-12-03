@@ -1,7 +1,7 @@
 """Typed settings loaded from the environment and a local .env file."""
 
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from fastapi import Request
 from pydantic import Field, PostgresDsn, SecretStr
@@ -28,7 +28,21 @@ class AppConfig(BaseSettings):
     groq_model: str = Field(default="llama-3.3-70b-versatile", min_length=1)
     groq_timeout: float = Field(default=30, gt=0)
     groq_temperature: float = Field(default=0.0, ge=0, le=2)
+    llm_provider: Literal["anthropic", "groq"] = "anthropic"
+    anthropic_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
+    anthropic_model: str = Field(default="claude-haiku-5-5", min_length=1)
+    anthropic_max_tokens: int = Field(default=4096, ge=256, le=32000)
+    anthropic_effort: Literal["low", "medium", "high"] = "low"
+    llm_timeout: float = Field(default=60, gt=0)
     agent_max_rounds: int = Field(default=6, ge=1, le=12)
+    # Public-deployment guards (see docs/adr/0004-public-deployment.md).
+    api_docs: bool = True
+    cors_allowed_origins: str = ""
+    client_ip_header: str = ""
+    requests_per_minute: int = Field(default=30, ge=1)
+    daily_requests_per_visitor: int = Field(default=200, ge=1)
+    daily_request_cap: int = Field(default=1000, ge=1)
+    ingest_token: SecretStr = Field(default=SecretStr(""), repr=False)
 
     def __init__(self, **values: Any) -> None:
         """Allow required fields to come from BaseSettings' environment sources."""
