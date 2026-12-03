@@ -1,6 +1,7 @@
 """Persistence on a caller-owned transaction; search_chunks is the authorization gate."""
 
 import math
+from datetime import date
 
 from psycopg import Connection
 from psycopg.rows import dict_row
@@ -87,28 +88,80 @@ class Repository:
         k: int,
         *,
         section: str | None = None,
+        query_text: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        severity: str | None = None,
+        team: str | None = None,
     ) -> list[Chunk]:
-        """Nearest authorized chunks. ``section`` narrows the search to one section name
-        (e.g. "Impact") across every readable document; authorization is unchanged."""
+        """Nearest authorized chunks.
+
+        With ``query_text`` the ranking is hybrid: the vector order and a full-text order
+        (``websearch_to_tsquery`` over the generated ``tsv`` column) are fused with reciprocal
+        rank fusion, so exact identifiers and config keys count as much as meaning. Without it
+        the ranking is vector-only. ``section`` and the document filters narrow the candidate
+        set; authorization is the same policy join in every branch, applied before ranking.
+        """
         if k < 1:
             raise ValueError("k must be positive")
+        params = {
+            "groups": user_groups,
+            "q": _vector(query_embedding),
+            "k": k,
+            "section": section,
+            "date_from": date_from,
+            "date_to": date_to,
+            "severity": severity,
+            "team": team,
+            "text": query_text,
+            "pool": max(k * 4, 20),
+        }
+        authorized = """
+            SELECT c.chunk_id, c.doc_id, c.doc_class, c.section,
+                   c.line_start, c.line_end, c.text, c.embedding, c.tsv
+            FROM chunks AS c
+            JOIN policies ON policies.doc_class = c.doc_class
+            JOIN documents AS d ON d.doc_id = c.doc_id AND d.doc_class = c.doc_class
+            WHERE policies.allowed_groups && %(groups)s::text[]
+              AND (%(section)s::text IS NULL OR c.section = %(section)s::text)
+              AND (%(date_from)s::date IS NULL OR d.date >= %(date_from)s::date)
+              AND (%(date_to)s::date IS NULL OR d.date <= %(date_to)s::date)
+              AND (%(severity)s::text IS NULL OR d.severity = %(severity)s::text)
+              AND (%(team)s::text IS NULL OR d.team = %(team)s::text)
+        """
+        if not query_text:
+            sql = f"""
+                WITH authorized AS ({authorized})
+                SELECT chunk_id, doc_id, doc_class, section, line_start, line_end, text
+                FROM authorized
+                ORDER BY embedding <=> %(q)s::vector
+                LIMIT %(k)s"""
+        else:
+            sql = f"""
+                WITH authorized AS ({authorized}),
+                vec AS (
+                    SELECT chunk_id, row_number() OVER (ORDER BY embedding <=> %(q)s::vector) AS r
+                    FROM authorized ORDER BY embedding <=> %(q)s::vector LIMIT %(pool)s
+                ),
+                kw AS (
+                    SELECT chunk_id, row_number() OVER (
+                        ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', %(text)s)) DESC
+                    ) AS r
+                    FROM authorized
+                    WHERE tsv @@ websearch_to_tsquery('english', %(text)s)
+                    LIMIT %(pool)s
+                )
+                SELECT a.chunk_id, a.doc_id, a.doc_class, a.section, a.line_start, a.line_end,
+                       a.text
+                FROM authorized AS a
+                LEFT JOIN vec ON vec.chunk_id = a.chunk_id
+                LEFT JOIN kw ON kw.chunk_id = a.chunk_id
+                WHERE vec.r IS NOT NULL OR kw.r IS NOT NULL
+                ORDER BY COALESCE(1.0 / (60 + vec.r), 0) + COALESCE(1.0 / (60 + kw.r), 0) DESC,
+                         vec.r NULLS LAST, a.chunk_id
+                LIMIT %(k)s"""
         with self.connection.cursor(row_factory=dict_row) as cursor:
-            rows = cursor.execute(
-                """SELECT c.chunk_id, c.doc_id, c.doc_class, c.section,
-                          c.line_start, c.line_end, c.text
-                   FROM chunks AS c
-                   JOIN policies ON policies.doc_class = c.doc_class
-                   WHERE policies.allowed_groups && %(groups)s::text[]
-                     AND (%(section)s::text IS NULL OR c.section = %(section)s::text)
-                   ORDER BY c.embedding <=> %(q)s::vector
-                   LIMIT %(k)s""",
-                {
-                    "groups": user_groups,
-                    "q": _vector(query_embedding),
-                    "k": k,
-                    "section": section,
-                },
-            ).fetchall()
+            rows = cursor.execute(sql, params).fetchall()
         return [Chunk.model_validate(row) for row in rows]
 
     def list_documents(self, user_groups: list[str]) -> list[Document]:
@@ -142,3 +195,40 @@ class Repository:
                 {"doc_id": doc_id, "groups": user_groups, "sections": sections},
             ).fetchall()
         return [Chunk.model_validate(row) for row in rows]
+
+    def list_users(self) -> list[User]:
+        """The accounts the demo can act as. Not an authorization surface: persona and groups
+        are public demo metadata, and every read still goes through the policy join."""
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            rows = cursor.execute(
+                "SELECT id, name, persona, groups FROM users ORDER BY id"
+            ).fetchall()
+        return [User.model_validate(row) for row in rows]
+
+    def get_chunk(self, user_groups: list[str], chunk_id: str) -> tuple[Document, Chunk] | None:
+        """One cited section with its document, if the user may read it. Unauthorized and
+        unknown ids both yield None."""
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            row = cursor.execute(
+                """SELECT c.chunk_id, c.doc_id, c.doc_class, c.section, c.line_start, c.line_end,
+                          c.text, d.title, d.date, d.team, d.severity, d.path
+                   FROM chunks AS c
+                   JOIN documents AS d ON d.doc_id = c.doc_id AND d.doc_class = c.doc_class
+                   JOIN policies ON policies.doc_class = c.doc_class
+                   WHERE c.chunk_id = %(chunk_id)s
+                     AND policies.allowed_groups && %(groups)s::text[]""",
+                {"chunk_id": chunk_id, "groups": user_groups},
+            ).fetchone()
+        if row is None:
+            return None
+        document = Document(
+            doc_id=row["doc_id"],
+            title=row["title"],
+            date=row["date"],
+            doc_class=row["doc_class"],
+            team=row["team"],
+            severity=row["severity"],
+            path=row["path"],
+        )
+        chunk = Chunk.model_validate({k: row[k] for k in Chunk.model_fields})
+        return document, chunk

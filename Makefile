@@ -16,6 +16,6 @@ validate-data: ; uv run python scripts/validate_data.py
 # EVAL_ARGS="--provider reflex" for a credential-free dry run; default is Groq, A vs C, guardrails on and off.
 eval: ; uv run python -m vantage_point.eval.run $(EVAL_ARGS)
 
-.PHONY: ui
-# Streamlit demo against the API at API_URL (default http://127.0.0.1:8000).
-ui: ; uv run streamlit run ui/app.py
+.PHONY: serve
+# API + chat UI at http://127.0.0.1:8000 (needs `make up`; POST /ingest once).
+serve: ; uv run uvicorn vantage_point.main:app --port 8000
