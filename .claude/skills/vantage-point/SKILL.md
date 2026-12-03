@@ -40,7 +40,7 @@ the model: what it does, when to call it, when not to, each argument, what comes
 | Tool | Purpose | Authorization |
 |---|---|---|
 | `authorize_documents()` | List readable documents | SQL policy join |
-| `retrieve_evidence(query, k)` | Semantic search over readable sections | SQL policy join, k clamped to request `top_k` |
+| `retrieve_evidence(query, k, section?, date_from?, date_to?, severity?, team?)` | Hybrid search (vector + full-text, reciprocal-rank fusion) over readable sections, optionally narrowed by section or document metadata | SQL policy join, k clamped to request `top_k` |
 | `select_sections(doc_id, sections?)` | Table of contents, then chosen sections (zero-shot structure-aware retrieval) | SQL policy join; unauthorized and unknown docs are indistinguishable |
 | `plan_role_response()` | Persona plan: audience, lead-with, sections, vocabulary, length | none needed |
 | `verify_grounding(text, citations)` | Unknown citations, ungrounded numbers, missing critical facts | reads only the chunks already retrieved |
@@ -75,6 +75,13 @@ The flag changes answer quality, not access: leaks must be zero in both states.
 `agent.run(...)` returns an `AgentResult` with `steps` (every tool call, arguments, error,
 latency), `llm_calls`, `blocked_by`, `verification` and `retrieved_chunk_ids`. The eval harness
 writes these per question.
+
+## Providers and deployment
+
+`core/llm.py` has `GroqProvider` and `AnthropicProvider` behind one protocol; the loop speaks the
+OpenAI chat shape and the Anthropic adapter translates both ways. `LLM_PROVIDER` picks one.
+`web/` is the chat UI (ADR 0003); `Dockerfile` + `render.yaml` deploy one service (ADR 0004);
+`observability/` exports metrics and content-free events when `OTEL_ENABLED=true`.
 
 ## Non-negotiables (from `CLAUDE.md`)
 
