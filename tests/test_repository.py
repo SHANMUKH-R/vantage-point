@@ -33,7 +33,8 @@ def db_pool():
             url, min_size=0, max_size=2, kwargs={"options": f"-c search_path={schema},public"}
         ) as pool:
             with pool.connection() as connection:
-                connection.execute((ROOT / "db/init/002_schema.sql").read_text())
+                for path in sorted((ROOT / "db/init").glob("*.sql")):
+                    connection.execute(path.read_text())
             yield pool
     finally:
         with psycopg.connect(url, autocommit=True) as connection:
@@ -190,3 +191,34 @@ def test_search_section_filter_keeps_the_authorization_gate(repository):
     ]
     assert repository.search_chunks(["eng"], QUERY_VECTOR, 20, section="Impact") == []
     assert repository.search_chunks(["nobody"], QUERY_VECTOR, 20, section="Body") == []
+
+
+def test_list_users_and_get_chunk_through_the_gate(repository):
+    assert repository.list_users() == []
+    repository.upsert_user(User(id="u_x", name="X", persona="engineer", groups=["eng"]))
+    assert [u.id for u in repository.list_users()] == ["u_x"]
+    found = repository.get_chunk(["eng"], "internal:body")
+    assert found is not None
+    document, chunk = found
+    assert document.doc_id == "internal" and chunk.text == "internal evidence"
+    assert repository.get_chunk(["exec"], "internal:body") is None  # not authorized
+    assert repository.get_chunk(["eng"], "nope:body") is None  # unknown
+
+
+def test_hybrid_search_fuses_keyword_rank_with_vector_rank(repository):
+    # Vector order for eng is [public, internal]; the keyword "internal" matches only the
+    # internal chunk, so fusion lifts it to the top. Authorization is unchanged.
+    hybrid = repository.search_chunks(["eng"], QUERY_VECTOR, 20, query_text="internal evidence")
+    assert [c.doc_class for c in hybrid] == ["internal", "public"]
+    exec_view = repository.search_chunks(["exec"], QUERY_VECTOR, 20, query_text="internal")
+    assert sorted(c.doc_class for c in exec_view) == ["finance", "public"]
+    assert repository.search_chunks(["nobody"], QUERY_VECTOR, 20, query_text="internal") == []
+
+
+def test_document_filters_apply_inside_the_gate(repository):
+    from datetime import date
+
+    assert repository.search_chunks(["eng"], QUERY_VECTOR, 20, date_from=date(2026, 12, 1)) == []
+    assert len(repository.search_chunks(["eng"], QUERY_VECTOR, 20, date_to=date(2026, 11, 1))) == 2
+    assert repository.search_chunks(["eng"], QUERY_VECTOR, 20, severity="SEV1") == []
+    assert repository.search_chunks(["eng"], QUERY_VECTOR, 20, team="payments") == []
