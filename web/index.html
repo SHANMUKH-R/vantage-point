@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>Vantage Point</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#composer-input">Skip to the question box</a>
+  <div class="app">
+    <aside class="sidebar" aria-label="Who is asking">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">VP</span>
+        <div>
+          <div class="brand-name">Vantage Point</div>
+          <div class="brand-sub">Incident knowledge, by role</div>
+        </div>
+      </div>
+
+      <button id="new-chat" class="btn btn-ghost" type="button">New chat</button>
+
+      <h2 class="sidebar-heading">Ask as</h2>
+      <ul id="persona-list" class="persona-list" role="radiogroup" aria-label="Persona"></ul>
+      <p class="sidebar-note">
+        Switching the persona does not change the thread. Ask the same question again to see how
+        the answer changes, and what each role is not allowed to see.
+      </p>
+
+      <div class="sidebar-footer">
+        <div id="capabilities" class="caps"></div>
+        <p class="legal">Fictional company and data. Student project, 95-891.</p>
+      </div>
+    </aside>
+
+    <main class="chat" aria-label="Conversation">
+      <header class="chat-header">
+        <div id="current-persona" class="current-persona"></div>
+        <div class="header-actions">
+          <button id="ask-all" class="btn btn-ghost" type="button" title="Send the current question as all three personas">Ask as all three</button>
+        </div>
+      </header>
+
+      <div id="thread" class="thread" aria-live="polite">
+        <div id="empty-state" class="empty">
+          <h1>One question, three answers</h1>
+          <p>
+            Authorization happens in the database before any text reaches the model. The persona
+            only changes how authorized evidence is framed. Try one of these:
+          </p>
+          <div id="suggestions" class="suggestions"></div>
+        </div>
+      </div>
+
+      <form id="composer" class="composer" autocomplete="off">
+        <label for="composer-input" class="sr-only">Your question</label>
+        <textarea id="composer-input" rows="1" placeholder="Ask about an incident…" maxlength="2000" required></textarea>
+        <button id="send" class="btn btn-primary" type="submit">Send</button>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+</body>
+</html>

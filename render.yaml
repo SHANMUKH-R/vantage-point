@@ -1,0 +1,53 @@
+# Render blueprint: one web service built from the Dockerfile, serving the API and the chat UI.
+# The database is a hosted Postgres with the pgvector extension (Supabase), so the team can see
+# its tables. In the Render dashboard choose New > Blueprint and pick this repository.
+#
+# Memory: measured at about 105 MiB after first-start ingest and one /ask under a 512 MB limit,
+# so the free tier holds it; see docs/adr/0004-public-deployment.md.
+
+services:
+  - type: web
+    name: vantage-point
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      # Typed into the dashboard when the blueprint is created. Never stored in this file.
+      # DATABASE_URL is the database's "session pooler" connection string.
+      - key: DATABASE_URL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # 32+ random characters; required to call POST /ingest on the hosted service.
+      - key: INGEST_TOKEN
+        sync: false
+      # Optional, for Grafana Cloud. Leave unset to export nothing.
+      - key: OTEL_ENABLED
+        value: "false"
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: LLM_PROVIDER
+        value: anthropic
+      - key: ANTHROPIC_MODEL
+        value: claude-haiku-5-5
+      - key: GUARDRAILS
+        value: "true"
+      # Render's edge reports the visitor's own address in this header and overwrites
+      # anything a caller sends, so the limits apply per visitor.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      - key: REQUESTS_PER_MINUTE
+        value: "30"
+      - key: DAILY_REQUESTS_PER_VISITOR
+        value: "200"
+      # Shared by everyone. This is the guard on model spend.
+      - key: DAILY_REQUEST_CAP
+        value: "1000"
+      - key: API_DOCS
+        value: "false"
+      - key: DATA_DIR
+        value: data

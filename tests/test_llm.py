@@ -37,7 +37,10 @@ def test_groq_request_and_response(tools):
         return httpx.Response(200, json=expected)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        assert GroqProvider(config(), client).complete("Instructions", messages, tools) == expected
+        assert GroqProvider(config(), client).complete("Instructions", messages, tools) == {
+            **expected,
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+        }
     assert messages == [{"role": "user", "content": "Question"}]
 
 

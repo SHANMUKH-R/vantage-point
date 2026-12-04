@@ -16,6 +16,7 @@ import types
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
@@ -106,7 +107,16 @@ class Toolbox:
             ],
         }
 
-    def retrieve_evidence(self, query: str, k: int = 6, section: str | None = None) -> dict:
+    def retrieve_evidence(
+        self,
+        query: str,
+        k: int = 6,
+        section: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        severity: str | None = None,
+        team: str | None = None,
+    ) -> dict:
         """Semantic search over the sections of the documents this user may read.
 
         Use it to find evidence for the question. Each hit is one section of one document
@@ -122,17 +132,46 @@ class Toolbox:
                 "Impact" to compare customers affected, or "Action Items" for owners and due
                 dates. One of: Summary, Timeline, Root Cause, Impact, Remediation, Action
                 Items, Body.
+            date_from: Optional ISO date (YYYY-MM-DD). Only documents dated on or after it,
+                e.g. "2026-10-01" for "Q4" or "October onward".
+            date_to: Optional ISO date. Only documents dated on or before it.
+            severity: Optional. One of SEV1, SEV2, SEV3. Incidents only.
+            team: Optional team id: payments, identity, data-platform, infra, mobile.
         """
         if section is not None and section not in {s.value for s in Section}:
             return {
                 "error": f"Unknown section {section!r}",
                 "valid_values": [s.value for s in Section],
             }
+        filters: dict[str, Any] = {}
+        try:
+            if date_from:
+                filters["date_from"] = date.fromisoformat(date_from)
+            if date_to:
+                filters["date_to"] = date.fromisoformat(date_to)
+        except ValueError:
+            return {"error": "Dates must be ISO formatted, e.g. 2026-10-01"}
+        if severity is not None:
+            if severity not in {"SEV1", "SEV2", "SEV3"}:
+                return {
+                    "error": f"Unknown severity {severity!r}",
+                    "valid_values": ["SEV1", "SEV2", "SEV3"],
+                }
+            filters["severity"] = severity
+        if team:
+            filters["team"] = team
         k = max(1, min(int(k), self._query.top_k))
         vector = self._embed([query])[0]
-        chunks = self._repository.search_chunks(self._user.groups, vector, k, section=section)
+        chunks = self._repository.search_chunks(
+            self._user.groups, vector, k, section=section, query_text=query, **filters
+        )
         self._remember(chunks)
-        return {"query": query, "section": section, "evidence": [self._view(c) for c in chunks]}
+        return {
+            "query": query,
+            "section": section,
+            "filters": {key: str(value) for key, value in filters.items()},
+            "evidence": [self._view(c) for c in chunks],
+        }
 
     def select_sections(self, doc_id: str, sections: list[str] | None = None) -> dict:
         """Read chosen sections of one document by its table of contents.

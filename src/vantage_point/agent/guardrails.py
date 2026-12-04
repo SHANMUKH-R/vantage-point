@@ -68,6 +68,8 @@ class Verification(BaseModel):
     ungrounded_numbers: list[str]
     critical_facts_included: list[str]
     critical_facts_missing: list[str]
+    added_citations: list[str] = []
+    sections_to_read: list[str] = []
 
     def user_facing(self) -> str:
         """Why the answer was downgraded, written for the person asking."""
@@ -106,12 +108,28 @@ class Verification(BaseModel):
                 "Include these critical facts from the cited incidents: "
                 + "; ".join(self.critical_facts_missing)
             )
+        if self.sections_to_read:
+            parts.append(
+                "Some critical facts of the cited incidents are in sections you have not "
+                "retrieved; read them with select_sections before citing them: "
+                + ", ".join(self.sections_to_read)
+            )
         parts.append("Revise and call submit_answer again.")
         return " ".join(parts)
 
 
 def _normalize(text: str) -> str:
     return text.replace(",", "").lower()
+
+
+_STOP = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "was", "were", "is", "for"}
+
+
+def _covered(fact: str, haystack: str) -> bool:
+    """A fact is citable from retrieved text when every meaningful token of it appears there,
+    whatever the word order ("3,870 orders failed" vs "Orders failed: 3,870")."""
+    tokens = [t for t in re.findall(r"[a-z0-9$%.-]+", _normalize(fact)) if t not in _STOP]
+    return bool(tokens) and all(t in haystack for t in tokens)
 
 
 def verify(
@@ -136,20 +154,44 @@ def verify(
     cited_text = _normalize("\n".join(haystack))
 
     ungrounded: list[str] = []
+    added: list[str] = []
+    uncited = [c for c in evidence if c not in valid]
     for token in NUMBER.findall(DOC_ID.sub(" ", text)):
         bare = token.strip(",.")
         if len(bare.replace("$", "").replace("%", "")) < 2 and "$" not in bare and "%" not in bare:
             continue  # single digits ("3 incidents", "November 3") are not worth a refusal
-        if _normalize(bare) not in cited_text and bare not in ungrounded:
+        needle = _normalize(bare)
+        if needle in cited_text or bare in ungrounded:
+            continue
+        # The model saw it in another authorized section but forgot to cite that section:
+        # cite it for them rather than refuse a grounded answer.
+        source = next((c for c in uncited if needle in _normalize(evidence[c].text)), None)
+        if source is not None:
+            valid.append(source)
+            added.append(source)
+            uncited.remove(source)
+            cited_text += "\n" + _normalize(evidence[source].text)
+        else:
             ungrounded.append(bare)
 
     cited_docs = {evidence[c].doc_id for c in valid}
     included: list[str] = []
     missing: list[str] = []
+    to_read: list[str] = []
     lowered = text.lower()
+    all_retrieved = _normalize("\n".join(c.text for c in evidence.values()))
     for doc_id in sorted(cited_docs):
         for fact in critical_facts.get(doc_id, []):
-            (included if fact.lower() in lowered else missing).append(fact)
+            if fact.lower() in lowered:
+                included.append(fact)
+            elif _covered(fact, all_retrieved):
+                missing.append(fact)  # the model has the text and can cite it
+            else:
+                # Never name a fact the model has not retrieved: it would end up in the answer
+                # without a section to cite. Point at the section instead.
+                hint = f"{doc_id} > Summary"
+                if hint not in to_read:
+                    to_read.append(hint)
 
     return Verification(
         ok=bool(valid) and not unknown and not ungrounded,
@@ -158,4 +200,6 @@ def verify(
         ungrounded_numbers=ungrounded,
         critical_facts_included=included,
         critical_facts_missing=missing,
+        added_citations=added,
+        sections_to_read=to_read,
     )
