@@ -42,7 +42,8 @@ src/vantage_point/
 ├── observability/              # Metrics, content-free events, OTLP export
 └── db/migrate.py               # Apply db/init/*.sql; ingest an empty corpus
 web/                            # Chat UI: index.html, app.js, styles.css (no build step)
-demo/                           # Scripted presentation demo + recorded outputs (demo/README.md)
+demo/                           # Scripted terminal demo, cases, recorded outputs (demo/README.md)
+presentation/                   # The talk as a web page with an in-page terminal (presentation/README.md)
 monitoring/                     # Grafana dashboard + how to connect Grafana Cloud
 Dockerfile, render.yaml, deploy/start.sh   # One Render service: API + UI
 .claude/skills/vantage-point/   # SKILL.md + templates: how the agent works, how to extend it
@@ -226,6 +227,14 @@ rate, citations per answer, leaked prohibited facts, LLM calls, p50/p95 latency,
 security pass table by case kind. Ten questions is a directional sample; per-question rows
 are in the report. Rate limits are retried with backoff; a failing case is recorded, not
 fatal. Human scoring follows `docs/eval-rubric.md`.
+
+## Presentation page
+
+`make present` serves `presentation/` at http://localhost:8796: the talk as slides, with an
+in-page terminal on five of them that runs the demos live against the backend (`?api=…` for a
+local one) and replays `presentation/recorded/` when the backend is not reachable. The live
+path uses `POST /demo/run`, which takes a case id and a guardrails flag only; the cases live in
+`demo/cases.py`. `DEMO_ENDPOINT=false` switches it off. Details: `presentation/README.md`.
 
 ## Chat UI
 

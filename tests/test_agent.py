@@ -623,3 +623,17 @@ def test_verifier_never_names_a_critical_fact_the_model_has_not_retrieved():
     assert "database migration locked the ledger table" not in report["critical_facts_missing"]
     assert report["sections_to_read"] == ["INC-0003 > Summary"]
     assert "3,870 orders failed" in report["critical_facts_missing"]  # present in retrieved text
+
+
+def test_dates_and_times_are_not_treated_as_figures():
+    box = Toolbox(FakeRepository(), ENG, Query(user_id="u_eng", question="q"), DATA_DIR, embed)
+    box.retrieve_evidence("anything")
+    report = box.verify_grounding(
+        "On Oct 31 and November 3, 2026 (2026-11-03, alert at 16:20 UTC, see 11/03) "
+        "the outage lasted 96 minutes.",
+        ["INC-0003:impact"],
+    )
+    assert report["ungrounded_numbers"] == []
+    assert box.verify_grounding("It lasted 45 minutes.", ["INC-0003:impact"])[
+        "ungrounded_numbers"
+    ] == ["45"]

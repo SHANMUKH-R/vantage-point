@@ -43,6 +43,7 @@ class AppConfig(BaseSettings):
     daily_requests_per_visitor: int = Field(default=200, ge=1)
     daily_request_cap: int = Field(default=1000, ge=1)
     ingest_token: SecretStr = Field(default=SecretStr(""), repr=False)
+    demo_endpoint: bool = True
 
     def __init__(self, **values: Any) -> None:
         """Allow required fields to come from BaseSettings' environment sources."""

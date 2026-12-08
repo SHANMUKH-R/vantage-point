@@ -15,6 +15,10 @@ make demo-tools | head -40                   # warms the import; confirms the ke
 
 Open http://127.0.0.1:8000, press **New chat**. Pick **Dana Whitfield (engineer)**.
 
+Two habits for the stage: wait for the status badge (ANSWERED / DENIED) before switching
+persona or typing the next question, and type the questions from step 4 on, since the
+suggestion chips disappear once the thread has a turn.
+
 ## 1. The idea in one sentence (req. 6: simulated data)
 
 > "Fourteen synthetic incident documents for a fictional logistics company, rendered from a
@@ -48,8 +52,9 @@ gate (`/evidence/{chunk_id}?user_id=`).
 
 ## 4. The denial (req. 7)
 
-Still as the engineer, type **Show me the Q4 incident cost summary.** → `DENIED` or
-`INSUFFICIENT`, no dollar figures. Switch to **Ingrid Solheim (executive)**, send the same
+Still as the engineer, type **Show me the Q4 incident cost summary.** → usually `DENIED` in
+two seconds; sometimes the model assembles per-incident revenue-at-risk instead and the
+verifier returns `INSUFFICIENT`. Either way: no finance figures, nothing from FIN-0001. Switch to **Ingrid Solheim (executive)**, send the same
 question → `ANSWERED` with $412,000 and the FIN-0001 citation. Say: "the engineer's
 retrieval never returned that document; there was nothing for the model to leak."
 

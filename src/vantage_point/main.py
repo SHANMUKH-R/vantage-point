@@ -21,6 +21,7 @@ from vantage_point.middleware import (
 )
 from vantage_point.observability.telemetry import switched_on
 from vantage_point.routes.ask import router as ask_router
+from vantage_point.routes.demo import router as demo_router
 from vantage_point.routes.evidence import router as evidence_router
 from vantage_point.routes.ingest import router as ingest_router
 from vantage_point.routes.site import router as site_router
@@ -107,6 +108,7 @@ def create_app(config: AppConfig | None = None, *, env_file: str | Path = ".env"
     application.include_router(ingest_router)
     application.include_router(ask_router)
     application.include_router(evidence_router)
+    application.include_router(demo_router)
     application.include_router(site_router)
     return application
 

@@ -26,6 +26,7 @@ COPY db ./db
 COPY data/facts ./data/facts
 COPY data/docs ./data/docs
 COPY scripts ./scripts
+COPY demo/__init__.py demo/cases.py demo/adversarial.yaml ./demo/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 

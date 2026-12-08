@@ -107,7 +107,9 @@ def visitor_id(request: Request, header: str | None) -> str:
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Applies the limiter to the routes that spend model tokens."""
 
-    def __init__(self, app, limiter: RateLimiter, header: str | None, paths=("/ask",)) -> None:
+    def __init__(
+        self, app, limiter: RateLimiter, header: str | None, paths=("/ask", "/demo/run")
+    ) -> None:
         super().__init__(app)
         self.limiter = limiter
         self.header = header
