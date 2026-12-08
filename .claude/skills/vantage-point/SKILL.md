@@ -62,6 +62,9 @@ The flag changes answer quality, not access: leaks must be zero in both states.
 
 ## Adding things
 
+Fill-in templates for the three recurring changes live in `templates/`: `add-incident.md`,
+`add-persona.md`, `add-policy.md`. Each ends with a checklist and the commands that prove it.
+
 - **A tool**: add a public method to `Toolbox`, add its name to `TOOL_NAMES`, write the
   docstring for the model, add a case to `tests/test_agent.py`. Never accept identity arguments.
 - **A persona**: add to `Persona` in `contracts.py` (talk to the team first), a `ResponsePlan`
