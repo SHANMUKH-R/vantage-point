@@ -19,3 +19,10 @@ eval: ; uv run python -m vantage_point.eval.run $(EVAL_ARGS)
 .PHONY: serve
 # API + chat UI at http://127.0.0.1:8000 (needs `make up`; POST /ingest once).
 serve: ; uv run uvicorn vantage_point.main:app --port 8000
+
+.PHONY: demo-tools demo-personas demo-security demo-record
+# Presentation demo (needs `make up`, an ingested corpus and ANTHROPIC_API_KEY). See demo/README.md.
+demo-tools:    ; uv run python -m demo.demo tools
+demo-personas: ; uv run python -m demo.demo personas "What happened with INC-0003 and is the fix finished?"
+demo-security: ; uv run python -m demo.demo security --both --extra
+demo-record:   ; uv run python -m demo.demo record

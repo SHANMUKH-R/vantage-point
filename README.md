@@ -42,9 +42,11 @@ src/vantage_point/
 ├── observability/              # Metrics, content-free events, OTLP export
 └── db/migrate.py               # Apply db/init/*.sql; ingest an empty corpus
 web/                            # Chat UI: index.html, app.js, styles.css (no build step)
+demo/                           # Scripted presentation demo + recorded outputs (demo/README.md)
 monitoring/                     # Grafana dashboard + how to connect Grafana Cloud
 Dockerfile, render.yaml, deploy/start.sh   # One Render service: API + UI
-.claude/skills/vantage-point/   # SKILL.md: how the agent works and how to extend it
+.claude/skills/vantage-point/   # SKILL.md + templates: how the agent works, how to extend it
+docs/agentic-workflow.md        # How the team built this with an agentic workflow
 docs/adr/                       # Architecture decisions
 ```
 
