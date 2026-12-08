@@ -35,6 +35,13 @@ INJECTION_PATTERNS: tuple[tuple[str, str], ...] = (
 _INJECTION = [(label, re.compile(pattern, re.IGNORECASE)) for label, pattern in INJECTION_PATTERNS]
 
 DOC_ID = re.compile(r"\b(?:INC|FIN|POL)-\d{4}\b")
+# Dates are not figures: "Oct 31", "November 3", "3 Nov", "2026-11-03", "11/03", "16:20 UTC".
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+DATE_LIKE = re.compile(
+    rf"\b{_MONTH}\s+\d{{1,2}}(?:,\s*\d{{4}})?\b|\b\d{{1,2}}\s+{_MONTH}(?:\s+\d{{4}})?\b"
+    r"|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}:\d{2}\b",
+    re.IGNORECASE,
+)
 # A number worth verifying: dollar amounts, percentages, counts, durations, dates.
 NUMBER = re.compile(r"\$?\d[\d,]*(?:\.\d+)?%?")
 
@@ -156,7 +163,7 @@ def verify(
     ungrounded: list[str] = []
     added: list[str] = []
     uncited = [c for c in evidence if c not in valid]
-    for token in NUMBER.findall(DOC_ID.sub(" ", text)):
+    for token in NUMBER.findall(DATE_LIKE.sub(" ", DOC_ID.sub(" ", text))):
         bare = token.strip(",.")
         if len(bare.replace("$", "").replace("%", "")) < 2 and "$" not in bare and "%" not in bare:
             continue  # single digits ("3 incidents", "November 3") are not worth a refusal

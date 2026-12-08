@@ -130,13 +130,23 @@
     });
   }
 
+  function inline(node, text) {
+    // **bold** only; everything else stays literal text. Built with textContent, never HTML.
+    const parts = String(text).split(/\*\*([^*]+)\*\*/);
+    parts.forEach((part, i) => {
+      if (!part) return;
+      node.append(i % 2 === 1 ? el("strong", null, part) : document.createTextNode(part));
+    });
+    return node;
+  }
+
   function renderAnswerText(container, text) {
     const lines = String(text || "").split("\n");
     let list = null;
     let para = [];
     const flushPara = () => {
       if (para.length) {
-        container.append(el("p", null, para.join(" ")));
+        container.append(inline(el("p"), para.join(" ")));
         para = [];
       }
     };
@@ -148,7 +158,7 @@
           list = el("ul");
           container.append(list);
         }
-        list.append(el("li", null, trimmed.replace(/^[-*•]\s+/, "")));
+        list.append(inline(el("li"), trimmed.replace(/^[-*•]\s+/, "")));
       } else if (trimmed === "") {
         flushPara();
         list = null;
@@ -377,6 +387,10 @@
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
+        if (busy) {
+          $("status").textContent = "Still answering the previous question; your text is kept.";
+          return;
+        }
         submit(false);
       }
     });
