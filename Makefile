@@ -26,3 +26,8 @@ demo-tools:    ; uv run python -m demo.demo tools
 demo-personas: ; uv run python -m demo.demo personas "What happened with INC-0003 and is the fix finished?"
 demo-security: ; uv run python -m demo.demo security --both --extra
 demo-record:   ; uv run python -m demo.demo record
+
+.PHONY: present build-recorded
+# The presentation page (presentation/README.md). Live against a local backend: open it with ?api=http://localhost:8000
+present:        ; python3 -m http.server 8796 --bind 127.0.0.1 --directory presentation
+build-recorded: ; uv run python presentation/build_recorded.py

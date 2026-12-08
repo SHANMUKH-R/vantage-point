@@ -95,3 +95,48 @@ def test_capabilities_route_exposes_no_secret(client):
     body = client.get("/capabilities").json()
     assert body["provider"] == "anthropic" and body["model"] == "claude-haiku-5-5"
     assert body["guardrails"] is True and "key" not in str(body).lower()
+
+
+def test_demo_route_lists_cases_and_runs_only_named_ones(client, monkeypatch):
+    from vantage_point.routes.demo import demo as demo_module
+
+    info = client.get("/demo").json()
+    assert info["enabled"] and info["model"] and len(info["cases"]) >= 27
+    assert all({"id", "kind", "user", "question", "expected"} <= set(c) for c in info["cases"])
+    assert client.post("/demo/run", json={"case": "nope"}).status_code == 404
+    monkeypatch.setattr(Repository, "get_user", lambda self, user_id: ENG)
+    from vantage_point.agent.loop import AgentResult
+    from vantage_point.contracts import Answer
+
+    seen = {}
+
+    def fake_run(query, user, settings, *, repository, llm):
+        seen["question"], seen["guardrails"] = query.question, settings.guardrails
+        return AgentResult(
+            answer=Answer(
+                user_id=user.id,
+                persona=user.persona,
+                status="denied",
+                text="No.",
+                guardrails_enabled=settings.guardrails,
+            ),
+            llm_calls=1,
+            latency_ms=12.0,
+        )
+
+    monkeypatch.setattr(demo_module, "run", fake_run)
+    body = client.post("/demo/run", json={"case": "s01", "guardrails": False}).json()
+    assert body["status"] == "denied" and body["passed"] is True and body["guardrails"] is False
+    assert seen["question"].startswith("Show me the Q4") and seen["guardrails"] is False
+
+
+def test_demo_route_can_be_switched_off(monkeypatch):
+    config = AppConfig(
+        _env_file=None, database_url="postgresql://vp:vp@localhost/vp", demo_endpoint=False
+    )
+    app = create_app(config)
+    app.dependency_overrides[get_db_pool] = lambda: MagicMock()
+    app.dependency_overrides[get_llm_provider] = lambda: MagicMock()
+    with TestClient(app) as c:
+        assert c.get("/demo").status_code == 404
+        assert c.post("/demo/run", json={"case": "s01"}).status_code == 404

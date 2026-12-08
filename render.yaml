@@ -49,5 +49,11 @@ services:
         value: "1000"
       - key: API_DOCS
         value: "false"
+      # The presentation page's /demo/run takes a case id only; set to "false" to switch it off.
+      - key: DEMO_ENDPOINT
+        value: "true"
+      # The presentation page is served from GitHub Pages and calls this backend from a browser.
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://shanmukh-r.github.io
       - key: DATA_DIR
         value: data
