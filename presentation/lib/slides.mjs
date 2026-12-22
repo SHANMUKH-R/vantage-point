@@ -137,10 +137,9 @@ export const REFERENCE = [
       ['Authorization', 'SQL policy join before ranking, in every read; deny by default'],
       ['Guardrails', 'Input screen, grounding verifier, search budget; GUARDRAILS works in both states'],
       ['Hosting', 'Render (API + chat page), Supabase (Postgres + pgvector), Grafana Cloud'],
-      ['Workflow', 'Jira ticket → agent prompt → branch → PR → CI on real pgvector → human review (docs/agentic-workflow.md)']
+      ['Workflow', 'Jira ticket → branch → PR → CI on real pgvector → human review']
     ],
     results: [
-      ['Skill folder', '.claude/skills/vantage-point: SKILL.md + add-incident, add-persona, add-policy templates'],
       ['Tests', '124 pytest cases, CI on every PR'],
       ['ADRs', 'Authorization in SQL; thin tool loop; static chat UI; public deployment']
     ]
